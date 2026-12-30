@@ -2,7 +2,7 @@ name: build
 on:
   push:
     branches:
-      - master
+      - deepslate
   pull_request:
     branches:
       - master
