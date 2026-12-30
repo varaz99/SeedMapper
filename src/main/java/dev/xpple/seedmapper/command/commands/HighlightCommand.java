@@ -30,6 +30,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.CommonColors;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -69,6 +70,10 @@ public class HighlightCommand {
                     .executes(ctx -> highlightBlock(CustomClientCommandSource.of(ctx.getSource()), getOreBlock(ctx, "block")))
                     .then(argument("chunks", integer(0, 20))
                         .executes(ctx -> submit(() -> highlightBlock(CustomClientCommandSource.of(ctx.getSource()), getOreBlock(ctx, "block"), getInteger(ctx, "chunks")))))))
+            .then(literal("deepslate")
+                .executes(ctx -> submit(() -> highlightDeepslate(CustomClientCommandSource.of(ctx.getSource()), 0)))
+                .then(argument("chunks", integer(0, 20))
+                    .executes(ctx -> submit(() -> highlightDeepslate(CustomClientCommandSource.of(ctx.getSource()), getInteger(ctx, "chunks"))))))
             .then(literal("ore")
                 .requires(_ -> Configs.DevMode)
                 .then(argument("ore", ore())
@@ -115,6 +120,15 @@ public class HighlightCommand {
     }
 
     private static int highlightBlock(CustomClientCommandSource source, int block, int chunkRange) throws CommandSyntaxException {
+        return highlightOres(source, List.of(block), chunkRange, false);
+    }
+
+    // Nur Deepslate-Smaragderz und Deepslate-Kohleerz
+    private static int highlightDeepslate(CustomClientCommandSource source, int chunkRange) throws CommandSyntaxException {
+        return highlightOres(source, List.of(BLOCKS.get("emerald_ore"), BLOCKS.get("coal_ore")), chunkRange, true);
+    }
+
+    private static int highlightOres(CustomClientCommandSource source, List<Integer> wantedBlocks, int chunkRange, boolean deepslateOnly) throws CommandSyntaxException {
         SeedIdentifier seed = source.getSeed().getSecond();
         int version = source.getVersion();
         int dimension = source.getDimension();
@@ -190,17 +204,23 @@ public class HighlightCommand {
                         }
                     });
 
-                int color = Configs.BlockColors.getOrDefault(BLOCKS.inverse().get(block), CommonColors.WHITE);
-                List<BlockPos> blockOres = generatedOres.entrySet().stream()
-                    .filter(entry -> entry.getValue() == block)
-                    .map(Map.Entry::getKey)
-                    .toList();
-                count[0] += blockOres.size();
-                RenderManager.drawCancellingBoxes(blockOres, color);
-                if (MixinConfigPlugin.BARITONE_AVAILABLE && Configs.AutoMine) {
-                    BaritoneIntegration.addGoals(blockOres);
+                for (int block : wantedBlocks) {
+                    int color = Configs.BlockColors.getOrDefault(BLOCKS.inverse().get(block), CommonColors.WHITE);
+                    List<BlockPos> blockOres = generatedOres.entrySet().stream()
+                        .filter(entry -> entry.getValue() == block)
+                        .map(Map.Entry::getKey)
+                        // Deepslate gibt es nur bis Y=8; in geladenen Chunks zusätzlich den echten Block prüfen
+                        .filter(pos -> !deepslateOnly || (pos.getY() <= 8 && (chunk == null
+                            || chunk.getBlockState(pos).is(Blocks.DEEPSLATE_EMERALD_ORE)
+                            || chunk.getBlockState(pos).is(Blocks.DEEPSLATE_COAL_ORE))))
+                        .toList();
+                    count[0] += blockOres.size();
+                    RenderManager.drawCancellingBoxes(blockOres, color);
+                    if (MixinConfigPlugin.BARITONE_AVAILABLE && Configs.AutoMine) {
+                        BaritoneIntegration.addGoals(blockOres);
+                    }
+                    source.sendFeedback(Component.translatable("command.highlight.block.chunkSuccess", accent(String.valueOf(blockOres.size())), ExtraComponentUtils.formatXZ(chunkX, chunkZ)));
                 }
-                source.sendFeedback(Component.translatable("command.highlight.block.chunkSuccess", accent(String.valueOf(blockOres.size())), ExtraComponentUtils.formatXZ(chunkX, chunkZ)));
 
                 return null;
             });
